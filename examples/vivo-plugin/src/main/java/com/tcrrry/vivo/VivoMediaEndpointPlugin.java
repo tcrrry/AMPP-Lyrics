@@ -31,13 +31,14 @@ final class VivoMediaEndpointPlugin extends AmppPlugin implements PluginMediaEnd
     private boolean showTranslation,showPronunciation,originalOnly;
     static boolean supportsHost(String pkg, String version, long code) {
         return ("com.apple.android.music".equals(pkg) || "com.tcrrry.ampplyrics.coexist".equals(pkg)) &&
-            (((code == 1609L || code == 1613L) && "7.0.0-beta".equals(version)) || (code == 1614L && "7.0.0".equals(version)));
+            (((code == 1609L || code == 1613L) && "7.0.0-beta".equals(version)) || (code == 1614L && "7.0.0".equals(version)) ||
+                (code == 1622L && "7.0.1".equals(version)) || (code == 1626L && "7.0.3".equals(version)));
     }
     @Override public void onLoad(PluginContext value) throws Exception {
         if(!supportsHost(value.getHostPackageName(), value.getHostVersionName(), value.getHostVersionCode()))
-            throw new PluginUnsupportedException("vivo 预览仅核对 Apple Music 1609、1613、1614");
+            throw new PluginUnsupportedException("vivo 预览仅核对 Apple Music 1609、1613、1614、1622、1626");
         if(value.getApplication().getApplicationInfo().targetSdkVersion>=37)
-            throw new PluginUnsupportedException("此预览控制接口仅核对 target 36 的 1609、1613、1614 宿主");
+            throw new PluginUnsupportedException("此预览控制接口仅核对 target 36 的 1609、1613、1614、1622、1626 宿主");
         context=value;bridge=value.getExternalMedia();
         if(!bridge.supportsEndpoint("vivo")) throw new PluginUnsupportedException("请先安装 External Media 预览宿主");
         value.onClose(this::onStop);
@@ -54,7 +55,7 @@ final class VivoMediaEndpointPlugin extends AmppPlugin implements PluginMediaEnd
         favorite=new NativeFavorite(value,()->{bridge.refresh();if(library!=null)library.refresh(VivoProtocol.FAVORITE,true);});
         endpoint=bridge.registerEndpoint("vivo",this);
         commands=new NativeCommands(value,this,()->mediaId,favorite);
-        value.log("vivo external media started: 0.2-preview.3; both compat callbacks registered",null);
+        value.log("vivo external media started: 0.2-preview.6; both compat callbacks registered",null);
     }
     @Override public void onStart() { bridge.refresh(); }
     @Override public boolean acceptsClient(String name,int uid) { return "com.vivo.musicwidgetmix".equals(name); }

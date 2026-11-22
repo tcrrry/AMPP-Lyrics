@@ -34,15 +34,20 @@ def checksum(path):
     return value
 
 
-def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
+def main():
+    release_version, module_code, plugin_version = '1.11', 155, '1.2.1'
     p = argparse.ArgumentParser(description=__doc__)
     for name in ('input','module','coexist-module','output','editor','npatch','aapt2','apksigner','javac'):
         p.add_argument('--'+name, type=Path, required=True)
+    p.add_argument('--host-1626', action='store_true')
     args = p.parse_args()
+    host = beta.HOST_1626 if args.host_1626 else beta.HOST_1614
+    if args.host_1626:
+        release_version, module_code, plugin_version = '1.12', 156, '1.3.3'
     if args.output.exists() and any(args.output.iterdir()):
         p.error('Refusing to overwrite release artifacts')
-    if single.digest(args.input) != beta.INPUT_SHA256:
-        p.error('Wrong 1614 input archive')
+    if single.digest(args.input) != host.input_sha256:
+        p.error('Wrong pinned host input archive')
     for name, expected in single.TOOLS.items():
         if single.digest(getattr(args,name)) != expected:
             p.error('Unexpected '+name+' tool')
@@ -55,9 +60,10 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
     if f"name='dev.amenhancer.module.coexist' versionCode='{module_code}' versionName='{release_version}-coexist'" not in run(args.aapt2,'dump','badging',args.coexist_module):
         p.error('Wrong coexist module release identity')
     checksum(module)
-    apk = args.output/'AMPP-Lyrics-AppleMusic-7.0.0-arm64.apk'
+    apk = args.output/(host.file_stem+'.apk')
     subprocess.run([sys.executable, str(Path(__file__).with_name('package-1614-single-apk.py')),
                     str(args.input), str(module), str(apk),
+                    *(['--host-1626'] if args.host_1626 else []),
                     *[item for name in ('editor','npatch','aapt2','apksigner','javac') for item in ('--'+name,str(getattr(args,name)))]],check=True)
     with tempfile.TemporaryDirectory(prefix='ampp-v18-') as folder:
         work = Path(folder)
@@ -77,7 +83,7 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
                 path=work/name;path.write_bytes(archive.read(name));splits.append(path)
         original=work/'base-original.apk'
         single.extract_nested(splits[0],'assets/npatch/origin.apk',original)
-        if single.digest(original)!=beta.BASE_SHA256:raise RuntimeError('Wrong original base')
+        if single.digest(original)!=host.origin_sha256:raise RuntimeError('Wrong original base')
         classes=work/'sdk-classes';classes.mkdir()
         subprocess.run([str(args.javac),'-cp',str(args.editor),'-d',str(classes),
                         str(Path(__file__).with_name('RequireAndroid12.java'))],check=True)
@@ -89,7 +95,7 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
                 if re.fullmatch(r'classes\d*\.dex',name) and before.read(name)!=after.read(name):
                     raise RuntimeError('Raising minimum SDK changed host DEX')
         patched_base=patch(raised,module,work/'apks-base')
-        check_apk(args,patched_base,beta.IDENTITY)
+        check_apk(args,patched_base,host.identity())
         original_check=work/'apks-origin.apk'
         single.extract_nested(patched_base,'assets/npatch/origin.apk',original_check)
         if single.digest(original_check)!=single.digest(raised):raise RuntimeError('Split base DEX/origin changed')
@@ -97,7 +103,7 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
         single.extract_nested(patched_base,single.MODULE,embedded)
         if single.digest(embedded)!=single.digest(module):raise RuntimeError('Split module changed')
         for split in splits[1:]:check_apk(args,split,None)
-        apks=args.output/'AMPP-Lyrics-AppleMusic-7.0.0-arm64.apks'
+        apks=args.output/(host.file_stem+'.apks')
         with zipfile.ZipFile(apks,'x',compression=zipfile.ZIP_STORED) as archive:
             archive.write(patched_base,'base.apk')
             for split in splits[1:]:archive.write(split,split.name)
@@ -126,7 +132,7 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
         isolated=vivo_origin
         coex=patch(isolated,args.coexist_module,work/'coexist')
         target='com.tcrrry.ampplyrics.coexist'
-        check_apk(args,coex,f"name='{target}' versionCode='1614' versionName='7.0.0'")
+        check_apk(args,coex,host.identity(target))
         manifest=run(args.aapt2,'dump','xmltree',coex,'--file','AndroidManifest.xml')
         if any(x in manifest for x in ('sharedUserId','BROWSABLE','isSplitRequired=true')):
             raise RuntimeError('Coexist shared UID, external links or split dependency remain')
@@ -134,8 +140,8 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
             raise RuntimeError('Original provider authority remains')
         if "application-label:'AM++ Lyrics 共存版'" not in run(args.aapt2,'dump','badging',coex):
             raise RuntimeError('Missing distinct coexist label')
-        config=json.loads(run('unzip','-p',coex,'assets/npatch/config.json'))
-        normal_config=json.loads(run('unzip','-p',apk,'assets/npatch/config.json'))
+        config=beta.read_npatch_config(coex)
+        normal_config=beta.read_npatch_config(apk)
         if config.get('newPackage')!=target or config.get('originalSignature')!=normal_config.get('originalSignature') or config.get('useManager'):
             raise RuntimeError('Unexpected coexist embedding configuration')
         origin=work/'coex-origin.apk';single.extract_nested(coex,'assets/npatch/origin.apk',origin)
@@ -149,14 +155,14 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
             for name in before.namelist():
                 if re.fullmatch(r'classes\d*\.dex',name) and before.read(name)!=after.read(name):
                     raise RuntimeError('Coexist original DEX changed: '+name)
-                if name.startswith('lib/') and not name.endswith('/') and before.read(name)!=final.read(name):
+                if name.startswith('lib/') and not name.endswith('/') and not beta.same_payload(before, final, name):
                     raise RuntimeError('Coexist native library changed: '+name)
         single.extract_nested(coex,'assets/npatch/modules/dev.amenhancer.module.coexist.apk',embedded)
         if single.digest(embedded)!=single.digest(args.coexist_module):raise RuntimeError('Coexist module changed')
-        coexist=args.output/'AMPP-Lyrics-AppleMusic-7.0.0-arm64-coexist.apk'
+        coexist=args.output/(host.file_stem+'-coexist.apk')
         shutil.copyfile(coex,coexist);checksum(coexist)
-    report={'release':'v'+release_version,'host':'7.0.0/1614','staticVerified':True,
-            'deviceVerified':False,'upstreamCommit':'b112af969789c5d1da04255830d6700062968b95',
+    report={'release':'v'+release_version,'host':f'{host.version}/{host.code}','staticVerified':True,
+            'deviceVerified':False,'upstreamCommit':('8bdf663' if args.host_1626 else 'b112af969789c5d1da04255830d6700062968b95'),
             'portedPlugin':plugin_version, 'minAndroidApi':31,
             'hostAutomaticLyrics':'user-configured host settings preserved; runtime cooperation requires device validation',
             'vivoCoexist':{'discoveryActionVerifiedInFinalAndOrigin':True,
@@ -169,4 +175,4 @@ def main(release_version='1.8', module_code=152, plugin_version='1.0.7'):
     print(f'PASS: four v{release_version} installation artifacts, signatures, identities and original host contents verified')
 
 
-if __name__=='__main__':main(release_version='1.11', module_code=155, plugin_version='1.2.1')
+if __name__=='__main__':main()

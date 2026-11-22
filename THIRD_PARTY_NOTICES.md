@@ -101,6 +101,27 @@ Source provenance and AM++ changes: `backdrop/UPSTREAM.md`.
 
 Compose Multiplatform 1.12.0 and io.github.kyant0:shapes:1.2.1 are Apache-2.0 dependencies.
 
+## Miuix and AndroidX Activity
+
+The embedded settings UI uses `top.yukonga.miuix.kmp:miuix-preference:0.9.4`,
+`top.yukonga.miuix.kmp:miuix-nav:0.9.4` and their Miuix dependencies, by the
+[compose-miuix-ui contributors](https://github.com/compose-miuix-ui/miuix).
+Its dialog host uses `androidx.activity:activity`. Both are licensed under the
+[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+## HyperLyrics-Enhanced cellular data settings
+
+The cellular data settings scope and hook behavior in
+`host-applemusic/src/main/java/dev/amenhancer/module/hook/AppleMusicCellularDataEntryTarget.kt`
+are adapted from HyperLyrics-Enhanced's `AppleCellularDataSettingsHooks.kt`,
+source snapshot `38cf511`.
+
+Copyright 2026 juren233. Licensed under the Apache License, Version 2.0.
+AM++ adds its own configuration, exact target profiles, capability installation,
+and a gate that keeps partially registered hooks dormant.
+
+License: https://www.apache.org/licenses/LICENSE-2.0
+
 ## libxposed API and service
 
 This project uses `io.github.libxposed:api:102.0.0` and
@@ -117,11 +138,9 @@ This project uses `org.jetbrains.kotlin:kotlin-stdlib:2.4.10`.
 Licensed under the Apache License, Version 2.0. The license is available at:
 
     https://www.apache.org/licenses/LICENSE-2.0
-# v1.7 Integration
 
-This release integrates Zennmn/AM-plus-plus commit
-`3547a833dac819a23b8515784601873d1d27ed47` with Tcrrry Lyrics Plugin 1.0.6
-(GPL-3.0), source at https://github.com/tcrrry/Tcrrry-Lyrics-Plugin/tree/04cbe23ad798b698c617187f48efd14a65d5e8d0.
-The plugin's dictionary and rendering notices remain inside the bundled ZIP.
-Google ML Kit Translate is `com.google.mlkit:translate:17.0.3`; its native runtime
-belongs to the integrated module, not the standalone plugin DEX.
+## AM++ Lyrics v1.12 integration
+
+Tcrrry Lyrics Plugin 1.3.3 is licensed under GPL-3.0. Source is available at
+https://github.com/tcrrry/Tcrrry-Lyrics-Plugin/tree/plugin-v1.3.3.
+The bundled ZIPs include the plugins’ respective rendering, dictionary and translation-runtime notices.

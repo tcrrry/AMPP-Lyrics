@@ -16,7 +16,7 @@ import java.util.zip.ZipFile
 /** Install the owned plugin before the SDK loads it; preserve newer/disabled/deleted installations. */
 internal object BundledLyrics {
     const val ID = "com.tcrrry.lyrics"
-    const val VERSION = 71L
+    const val VERSION = 89L
     const val TRANSLATION_ID = "com.tcrrry.translation"
     const val TRANSLATION_VERSION = 3L
     fun updateAsset(id: String, path: String): java.io.InputStream? {

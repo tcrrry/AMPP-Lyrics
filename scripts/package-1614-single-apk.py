@@ -1,5 +1,6 @@
 """Build only the ordinary 7.0.0/1614 arm64 single APK from pinned inputs."""
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -18,11 +19,46 @@ INPUT_SHA256 = '24321fe5af9f24c4476614a5af8268848cc7855473c3b2fe0491e1ec6b197239
 BASE_SHA256 = '0b063d70fc55b8a7a1f304ef8a1e8a60b59aa22cd18ab911034d8852a2278bbc'
 CERTIFICATE_SHA256 = '08b00b38cd98762bf261952c2c1014c09208ac2c278fd3085421994a516c3e23'
 SPLITS = ('base.apk', 'split_config.arm64_v8a.apk', 'split_config.xxxhdpi.apk')
-IDENTITY = "name='com.apple.android.music' versionCode='1614' versionName='7.0.0'"
+@dataclass(frozen=True)
+class HostRelease:
+    version: str
+    code: int
+    input_sha256: str
+    origin_sha256: str
+
+    def identity(self, package='com.apple.android.music'):
+        return f"name='{package}' versionCode='{self.code}' versionName='{self.version}'"
+
+    @property
+    def file_stem(self):
+        return f'AMPP-Lyrics-AppleMusic-{self.version}-arm64'
+
+
+HOST_1614 = HostRelease('7.0.0', 1614, INPUT_SHA256, BASE_SHA256)
+HOST_1626 = HostRelease('7.0.3', 1626,
+    'a4dafbc6ddab3fb999d4bb5fc4ff54e00463a7bbb36a07ae2645f8a86b24e1cc',
+    'd56b8cfbda542474e77bdc3d7f7a037714e143a27107123fda824ab352541518')
+IDENTITY = HOST_1614.identity()
+
+
+def read_npatch_config(apk):
+    with zipfile.ZipFile(apk) as archive:
+        item = archive.getinfo('assets/npatch/config.json')
+        item._end_offset = None
+        return json.loads(archive.read(item))
 
 
 def run(*args):
     return subprocess.check_output([str(x) for x in args], text=True)
+
+
+def same_payload(before, after, name):
+    left = before.getinfo(name)
+    right = after.getinfo(name)
+    # The outer NPatch native entries can share storage with the embedded origin.
+    left._end_offset = None
+    right._end_offset = None
+    return before.read(left) == after.read(right)
 
 
 def main():
@@ -32,19 +68,21 @@ def main():
     parser.add_argument('output', type=Path)
     for name in (*single.TOOLS, 'aapt2', 'apksigner', 'javac'):
         parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--host-1626', action='store_true')
     args = parser.parse_args()
+    host = HOST_1626 if args.host_1626 else HOST_1614
     if args.output.exists():
         parser.error('Refusing to overwrite an existing APK')
-    if single.digest(args.input) != INPUT_SHA256:
-        parser.error('Input differs from upstream 1012 embedded release')
+    if single.digest(args.input) != host.input_sha256:
+        parser.error('Input differs from pinned upstream embedded release')
     for name, expected in single.TOOLS.items():
         if single.digest(getattr(args, name)) != expected:
             parser.error(f'Unexpected {name} checksum')
     if "name='dev.amenhancer.module.debug'" not in run(args.aapt2, 'dump', 'badging', args.module):
         parser.error('Expected the ordinary debug module, never the coexist module')
     single.certificate(args.apksigner, args.module)
-    report = {'host': 'com.apple.android.music/7.0.0/1614',
-              'inputSha256': INPUT_SHA256, 'baseSha256': BASE_SHA256,
+    report = {'host': f'com.apple.android.music/{host.version}/{host.code}',
+              'inputSha256': host.input_sha256, 'baseSha256': host.origin_sha256,
               'moduleSha256': single.digest(args.module), 'tools': single.TOOLS,
               'deviceVerified': False}
     with tempfile.TemporaryDirectory(prefix='ampp-700-single-') as folder:
@@ -63,7 +101,7 @@ def main():
                     single.extract_nested(patched, 'assets/npatch/origin.apk', original/name)
                 else:
                     shutil.copyfile(patched, original/name)
-        if single.digest(original/'base.apk') != BASE_SHA256:
+        if single.digest(original/'base.apk') != host.origin_sha256:
             parser.error('Unexpected original base APK')
         # Original signatures rotate from Apple (API30–32) to Play (API33+).
         # Verify every original split rather than trusting its archive filename.
@@ -98,7 +136,7 @@ def main():
         report['certificateSha256'] = single.certificate(args.apksigner, result)
         if report['certificateSha256'] != CERTIFICATE_SHA256:
             raise RuntimeError('Signature differs from the existing project APKs')
-        if IDENTITY not in run(args.aapt2, 'dump', 'badging', result):
+        if host.identity() not in run(args.aapt2, 'dump', 'badging', result):
             raise RuntimeError('Unexpected final host identity')
         manifest = run(args.aapt2, 'dump', 'xmltree', result, '--file', 'AndroidManifest.xml')
         if 'isSplitRequired=false' not in manifest or 'isSplitRequired=true' in manifest:
@@ -111,12 +149,12 @@ def main():
         single.extract_nested(result, 'assets/npatch/origin.apk', origin)
         if single.digest(origin) != single.digest(merged):
             raise RuntimeError('Embedded original changed')
-        config = json.loads(run('unzip', '-p', result, 'assets/npatch/config.json'))
+        config = read_npatch_config(result)
         if config.get('useManager') or config.get('newPackage') != 'com.apple.android.music' or config.get('sigBypassLevel') != 2:
             raise RuntimeError('Unexpected embedding configuration')
         with zipfile.ZipFile(result) as apk, zipfile.ZipFile(original/SPLITS[1]) as native:
             for name in native.namelist():
-                if name.startswith('lib/') and not name.endswith('/') and apk.read(name) != native.read(name):
+                if name.startswith('lib/') and not name.endswith('/') and not same_payload(apk, native, name):
                     raise RuntimeError(f'Native library changed: {name}')
         args.output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(result, args.output)

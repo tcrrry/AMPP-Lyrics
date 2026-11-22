@@ -131,7 +131,8 @@ class HookEntry : XposedModule() {
                                 ModernXposedRuntime.log("${health.feature}: ${health.state} - ${health.message} [${health.targetVersion}]")
                             }
                             if ((build.versionCode in setOf(1609L, 1613L) && build.versionName == "7.0.0-beta") ||
-                                (build.versionCode == 1614L && build.versionName == "7.0.0"))
+                                (build.versionCode == 1614L && build.versionName == "7.0.0") ||
+                                (build.versionCode == 1626L && build.versionName == "7.0.3"))
                                 AppleMusicHostFactory.installResourceRecovery(application)
                             AppleMusicHostFactory.installDensity(
                                 application = application,
@@ -165,12 +166,18 @@ class HookEntry : XposedModule() {
                         if (!initializationStarted.compareAndSet(false, true)) return
                         val session = embeddedSession ?: return
                         val currentSong = CurrentSongIdentityCache()
+                        val settingsController = EmbeddedRuntimeSettingsController(
+                            application,
+                            session,
+                            currentSong = { currentSong.current()?.details },
+                        )
                         runCatching {
                             FeatureInstallation.installEmbedded(
                                 config,
                                 application,
                                 targetClassLoader,
                                 currentSong,
+                                settingsController,
                             )
                         }.onFailure { error ->
                             ModernXposedRuntime.log("embedded feature installation failed open", error)
@@ -180,11 +187,7 @@ class HookEntry : XposedModule() {
                         }.getOrNull()
                         val host = EmbeddedSettingsHost.install(
                             application,
-                            EmbeddedRuntimeSettingsController(
-                                application,
-                                session,
-                                currentSong = { currentSong.current()?.details },
-                            ),
+                            settingsController,
                             activityMatcher = AppleMusicHostFactory.settingsActivityMatcher(application, playerActivityClass),
                             nativeBridgeFactory = { onOpen, onLyrics -> AppleMusicHostFactory.settingsViewBridge(application, onOpen, onLyrics) },
                         )

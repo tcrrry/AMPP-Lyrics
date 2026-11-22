@@ -10,9 +10,10 @@ class BundledLyricsTest {
         assertTrue(BundledLyrics.shouldInstall(null, false, BundledLyrics.TRANSLATION_VERSION))
         assertFalse(BundledLyrics.shouldInstall(null, true, BundledLyrics.TRANSLATION_VERSION))
         assertTrue(BundledLyrics.shouldInstall(36L, true, BundledLyrics.VERSION))
-        assertTrue(BundledLyrics.shouldInstall(70L, true, BundledLyrics.VERSION))
-        assertFalse(BundledLyrics.shouldInstall(71L, true, BundledLyrics.VERSION))
-        assertFalse(BundledLyrics.shouldInstall(72L, true, BundledLyrics.VERSION))
+        assertTrue(BundledLyrics.shouldInstall(71L, true, BundledLyrics.VERSION))
+        assertTrue(BundledLyrics.shouldInstall(BundledLyrics.VERSION - 1, true, BundledLyrics.VERSION))
+        assertFalse(BundledLyrics.shouldInstall(BundledLyrics.VERSION, true, BundledLyrics.VERSION))
+        assertFalse(BundledLyrics.shouldInstall(BundledLyrics.VERSION + 1, true, BundledLyrics.VERSION))
         assertFalse(BundledLyrics.shouldInstall(3L, true, BundledLyrics.TRANSLATION_VERSION))
     }
     @Test fun onlyOurUpdateChannelIsOverriddenAndAllOtherAssetsStayOwnedByThePlugin() {

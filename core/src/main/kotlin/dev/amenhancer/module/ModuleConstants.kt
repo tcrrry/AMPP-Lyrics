@@ -5,7 +5,7 @@ object ModuleConstants {
     @Volatile var TARGET_PACKAGE = "com.apple.android.music"
     const val RESOURCE_PACKAGE = "com.apple.android.music"
     const val REMOTE_PREFERENCES_GROUP = "settings"
-    const val CONFIG_SCHEMA_VERSION = 19
+    const val CONFIG_SCHEMA_VERSION = 21
 
     const val FEATURE_DUAL_PANE = "dual_pane"
     const val FEATURE_EDITORIAL_VIDEO = "editorial_video"

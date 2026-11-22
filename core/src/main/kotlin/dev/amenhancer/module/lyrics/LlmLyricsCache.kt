@@ -1,6 +1,7 @@
 package dev.amenhancer.module.lyrics
 
 import dev.amenhancer.module.model.LlmLyricsThinkingEffort
+import dev.amenhancer.module.model.LlmLyricsThinkingFormat
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -10,17 +11,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Persistent LRU cache for LLM-translated lyrics, kept in its own directory and
+ * Persistent LRU cache for generated lyrics, kept in its own directory and
  * deliberately independent from the user-managed custom-lyrics index: entries
  * are never published, listed or editable.
  *
- * One file per song holds exactly one translated document. An entry is reused
- * only while the song identity, the original lyrics, the normalized endpoint,
- * the model and the prompt version still match, and the API key is never
- * written, so rotating a key keeps the cache while switching provider or model
- * drops it. All I/O is atomic and bounded; unreadable entries are ignored
- * instead of trusted, and a write adopts orphan files so the directory cannot
- * grow past [maxEntries] even when the index was lost.
+ * One file per song holds independent translation and transliteration slots.
+ * The original-document SHA and each slot's request identity must still match
+ * before a slot is reused. The API key is never written, so rotating a key
+ * keeps the cache while switching a provider, model, thinking mode or prompt
+ * invalidates only the affected slot. All I/O is atomic and bounded; unreadable
+ * entries are ignored instead of trusted, and a write adopts orphan files so
+ * the directory cannot grow past [maxEntries] even when the index was lost.
  */
 class FileLlmLyricsCache(
     private val directory: File,
@@ -29,43 +30,76 @@ class FileLlmLyricsCache(
     private val indexFile = File(directory, INDEX_FILE_NAME)
     private val lock = Any()
     private val capacity = maxEntries.coerceIn(1, MAX_ENTRIES)
+    @Volatile private var generation = 0L
 
-    /** Returns the cached translation for this exact identity, or null. */
-    fun read(appleMusicId: Long, originalTtml: String, config: LlmLyricsConfig): String? {
-        val identity = identityOf(appleMusicId, originalTtml, config) ?: return null
+    fun generation(): Long = generation
+
+    fun usageBytes(): Long = synchronized(lock) {
+        directory.listFiles()?.sumOf(File::length) ?: 0L
+    }
+
+    fun clear(): Boolean = synchronized(lock) {
+        generation++
+        directory.deleteRecursively()
+    }
+
+    /** Returns one cached result slot for this exact identity, or null. */
+    fun read(
+        appleMusicId: Long,
+        originalTtml: String,
+        config: LlmLyricsConfig,
+        kind: String = TRANSLATION_KIND,
+    ): String? {
+        val identity = identityOf(appleMusicId, originalTtml, config, kind) ?: return null
         return synchronized(lock) {
             val file = entryFile(appleMusicId) ?: return@synchronized null
             val entry = readEntry(file) ?: return@synchronized null
-            if (!entry.matches(identity)) {
+            if (!entry.originalSha256.equals(identity.originalSha256, ignoreCase = true)) {
                 runCatching { file.delete() }
                 reorder(appleMusicId, dropped = true)
                 return@synchronized null
             }
+            val slot = entry.slots[kind] ?: return@synchronized null
+            if (!slot.matches(identity)) {
+                removeSlot(file, appleMusicId, entry, kind)
+                return@synchronized null
+            }
             reorder(appleMusicId, dropped = false)
-            entry.ttml
+            slot.ttml
         }
     }
 
-    /** Stores one translated document for this song, evicting the oldest entry. */
+    /** Stores one result slot for this song, preserving its sibling slot. */
     fun write(
         appleMusicId: Long,
         originalTtml: String,
         config: LlmLyricsConfig,
-        translatedTtml: String,
+        resultTtml: String,
+        kind: String = TRANSLATION_KIND,
+        expectedGeneration: Long = generation,
     ): Boolean {
-        val identity = identityOf(appleMusicId, originalTtml, config) ?: return false
-        if (!isAcceptableTranslation(translatedTtml)) return false
-        val bytes = runCatching { encodeEntry(identity, translatedTtml) }.getOrNull() ?: return false
-        if (bytes.size.toLong() > MAX_ENTRY_BYTES) return false
+        val identity = identityOf(appleMusicId, originalTtml, config, kind) ?: return false
+        if (!isAcceptableTtml(resultTtml)) return false
         return synchronized(lock) {
+            if (expectedGeneration != generation) return@synchronized false
             runCatching {
                 if (!directory.exists() && !directory.mkdirs()) return@runCatching false
                 val file = entryFile(appleMusicId) ?: return@runCatching false
                 val previous = readEntry(file)
-                if (previous?.matches(identity) == true && previous.ttml == translatedTtml) {
+                val slots = LinkedHashMap<String, Slot>()
+                if (previous != null &&
+                    previous.originalSha256.equals(identity.originalSha256, ignoreCase = true)
+                ) {
+                    slots.putAll(previous.slots)
+                }
+                val current = slots[kind]
+                if (current?.matches(identity) == true && current.ttml == resultTtml) {
                     reorder(appleMusicId, dropped = false)
                     return@runCatching true
                 }
+                slots[kind] = identity.toSlot(resultTtml)
+                val bytes = encodeEntry(Entry(identity.originalSha256, slots))
+                if (bytes.size.toLong() > MAX_ENTRY_BYTES) return@runCatching false
                 val ordered = orderedIds().toMutableList()
                 ordered.remove(appleMusicId)
                 ordered.add(appleMusicId)
@@ -88,6 +122,7 @@ class FileLlmLyricsCache(
         appleMusicId: Long,
         originalTtml: String,
         config: LlmLyricsConfig,
+        kind: String,
     ): EntryIdentity? {
         if (appleMusicId <= 0L || originalTtml.isEmpty()) return null
         val originalBytes = originalTtml.toByteArray(Charsets.UTF_8)
@@ -95,60 +130,158 @@ class FileLlmLyricsCache(
         val endpoint = config.endpoint ?: return null
         val model = config.normalizedModel
         if (model.isEmpty()) return null
+        val headers = config.requestHeaders ?: return null
+        // Header values may contain credentials: keep only their identity in this cache.
+        val headersFingerprint = if (headers.isEmpty()) "" else CustomLyricsFilePolicy.sha256(
+            JSONArray().apply {
+                headers.toSortedMap().forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
+            }.toString().toByteArray(Charsets.UTF_8),
+        )
+        val (targetLanguage, promptVersion) = when (kind) {
+            TRANSLATION_KIND -> LlmLyricsClient.TARGET_LANGUAGE to LlmLyricsClient.PROMPT_VERSION
+            TRANSLITERATION_KIND ->
+                TRANSLITERATION_TARGET_LANGUAGE to LlmLyricsClient.TRANSLITERATION_PROMPT_VERSION
+            else -> return null
+        }
         return EntryIdentity(
-            targetLanguage = LlmLyricsClient.TARGET_LANGUAGE,
+            targetLanguage = targetLanguage,
             endpoint = endpoint,
             model = model,
-            thinkingEnabled = config.thinkingEnabled,
+            headersFingerprint = headersFingerprint,
+            thinkingFormat = config.thinkingFormat,
+            thinkingEnabled = config.effectiveThinkingEnabled,
             thinkingEffort = config.effectiveThinkingEffort,
-            promptVersion = LlmLyricsClient.PROMPT_VERSION,
+            promptVersion = promptVersion,
             originalSha256 = CustomLyricsFilePolicy.sha256(originalBytes),
         )
     }
 
-    private fun encodeEntry(identity: EntryIdentity, translatedTtml: String): ByteArray = JSONObject()
-        .put("version", ENTRY_VERSION)
-        .put("targetLanguage", identity.targetLanguage)
-        .put("endpoint", identity.endpoint)
-        .put("model", identity.model)
-        .put("thinkingEnabled", identity.thinkingEnabled)
-        .put("thinkingEffort", identity.thinkingEffort.storageValue)
-        .put("promptVersion", identity.promptVersion)
-        .put("originalSha256", identity.originalSha256)
-        .put("ttml", translatedTtml)
-        .toString()
-        .toByteArray(Charsets.UTF_8)
+    private fun encodeEntry(entry: Entry): ByteArray {
+        val slots = JSONObject()
+        SLOT_KINDS.forEach { kind ->
+            entry.slots[kind]?.let { slot -> slots.put(kind, encodeSlot(slot)) }
+        }
+        return JSONObject()
+            .put("version", ENTRY_VERSION)
+            .put("originalSha256", entry.originalSha256)
+            .put("slots", slots)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+    }
+
+    private fun encodeSlot(slot: Slot): JSONObject = JSONObject()
+        .put("targetLanguage", slot.targetLanguage)
+        .put("endpoint", slot.endpoint)
+        .put("model", slot.model)
+        .put("headersFingerprint", slot.headersFingerprint)
+        .put("thinkingFormat", slot.thinkingFormat.storageValue)
+        .put("thinkingEnabled", slot.thinkingEnabled)
+        .put("thinkingEffort", slot.thinkingEffort.storageValue)
+        .put("promptVersion", slot.promptVersion)
+        .put("ttml", slot.ttml)
 
     private fun readEntry(file: File): Entry? = runCatching {
         if (!file.isFile || file.length() !in 1L..MAX_ENTRY_BYTES) return@runCatching null
         val raw = JSONObject(file.readText(Charsets.UTF_8))
-        val thinkingEffort = when (raw.optInt("version", 0)) {
-            LEGACY_ENTRY_VERSION -> LlmLyricsThinkingEffort.DEFAULT
-            ENTRY_VERSION -> {
-                val stored = raw.optString("thinkingEffort")
-                LlmLyricsThinkingEffort.values().firstOrNull { it.storageValue == stored }
-                    ?: return@runCatching null
-            }
-            else -> return@runCatching null
+        when (raw.optInt("version", 0)) {
+            LEGACY_ENTRY_VERSION,
+            LEGACY_EFFORT_ENTRY_VERSION,
+            LEGACY_THINKING_FORMAT_ENTRY_VERSION
+            -> readLegacyEntry(raw, raw.optInt("version", 0))
+            LEGACY_SLOT_ENTRY_VERSION, ENTRY_VERSION -> readCurrentEntry(raw)
+            else -> null
+        }
+    }.getOrNull()
+
+    /** Versions 1-3 stored a single translation at the top level. */
+    private fun readLegacyEntry(raw: JSONObject, version: Int): Entry? {
+        val (thinkingFormat, thinkingEffort) = when (version) {
+            LEGACY_ENTRY_VERSION ->
+                LlmLyricsThinkingFormat.THINKING_TYPE to LlmLyricsThinkingEffort.DEFAULT
+            LEGACY_EFFORT_ENTRY_VERSION ->
+                LlmLyricsThinkingFormat.THINKING_TYPE to (decodeEffort(raw) ?: return null)
+            LEGACY_THINKING_FORMAT_ENTRY_VERSION ->
+                (decodeFormat(raw) ?: return null) to (decodeEffort(raw) ?: return null)
+            else -> return null
         }
         val ttml = raw.optString("ttml")
-        if (!isAcceptableTranslation(ttml)) return@runCatching null
+        if (!isAcceptableTtml(ttml)) return null
         val originalSha256 = raw.optString("originalSha256")
-        if (originalSha256.length != SHA256_LENGTH) return@runCatching null
-        Entry(
+        if (originalSha256.length != SHA256_LENGTH) return null
+        val slot = Slot(
             targetLanguage = raw.optString("targetLanguage"),
             endpoint = raw.optString("endpoint"),
             model = raw.optString("model"),
+            thinkingFormat = thinkingFormat,
             // Keep entries without this field eligible only for the default mode.
             thinkingEnabled = raw.optBoolean("thinkingEnabled", false),
             thinkingEffort = thinkingEffort,
             promptVersion = raw.optInt("promptVersion", 0),
-            originalSha256 = originalSha256,
             ttml = ttml,
         )
-    }.getOrNull()
+        return Entry(originalSha256, linkedMapOf(TRANSLATION_KIND to slot))
+    }
 
-    /** True LRU: a read hit moves the song to the newest slot, a stale hit drops it. */
+    private fun readCurrentEntry(raw: JSONObject): Entry? {
+        val originalSha256 = raw.optString("originalSha256")
+        if (originalSha256.length != SHA256_LENGTH) return null
+        val encodedSlots = raw.optJSONObject("slots") ?: return null
+        val slots = LinkedHashMap<String, Slot>()
+        SLOT_KINDS.forEach { kind ->
+            encodedSlots.optJSONObject(kind)?.let { encoded ->
+                readSlot(encoded)?.let { slot -> slots[kind] = slot }
+            }
+        }
+        return Entry(originalSha256, slots)
+    }
+
+    private fun readSlot(raw: JSONObject): Slot? {
+        val ttml = raw.optString("ttml")
+        if (!isAcceptableTtml(ttml)) return null
+        val thinkingFormat = decodeFormat(raw) ?: return null
+        val thinkingEffort = decodeEffort(raw) ?: return null
+        val headersFingerprint = raw.optString("headersFingerprint")
+        if (headersFingerprint.isNotEmpty() &&
+            (headersFingerprint.length != SHA256_LENGTH || headersFingerprint.any { it !in "0123456789abcdef" })
+        ) return null
+        return Slot(
+            targetLanguage = raw.optString("targetLanguage"),
+            endpoint = raw.optString("endpoint"),
+            model = raw.optString("model"),
+            headersFingerprint = headersFingerprint,
+            thinkingFormat = thinkingFormat,
+            thinkingEnabled = raw.optBoolean("thinkingEnabled", false),
+            thinkingEffort = thinkingEffort,
+            promptVersion = raw.optInt("promptVersion", 0),
+            ttml = ttml,
+        )
+    }
+
+    private fun decodeFormat(raw: JSONObject): LlmLyricsThinkingFormat? {
+        val stored = raw.optString("thinkingFormat")
+        return LlmLyricsThinkingFormat.values().firstOrNull { it.storageValue == stored }
+    }
+
+    private fun decodeEffort(raw: JSONObject): LlmLyricsThinkingEffort? {
+        val stored = raw.optString("thinkingEffort")
+        return LlmLyricsThinkingEffort.values().firstOrNull { it.storageValue == stored }
+    }
+
+    /** Drops only the requested stale slot; a valid sibling remains on disk. */
+    private fun removeSlot(file: File, appleMusicId: Long, entry: Entry, kind: String) {
+        val remaining = entry.slots - kind
+        if (remaining.isEmpty()) {
+            runCatching { file.delete() }
+            reorder(appleMusicId, dropped = true)
+            return
+        }
+        runCatching {
+            val bytes = encodeEntry(entry.copy(slots = remaining))
+            if (bytes.size.toLong() <= MAX_ENTRY_BYTES) atomicWrite(file, bytes)
+        }
+    }
+
+    /** True LRU: a read hit moves the song to newest; removing its last slot drops it. */
     private fun reorder(appleMusicId: Long, dropped: Boolean) {
         runCatching {
             val before = orderedIds()
@@ -238,7 +371,7 @@ class FileLlmLyricsCache(
     }
 
     /** Applies the same bound used before any generated TTML reaches the native parser. */
-    private fun isAcceptableTranslation(ttml: String): Boolean =
+    private fun isAcceptableTtml(ttml: String): Boolean =
         ttml.isNotBlank() &&
             ttml.toByteArray(Charsets.UTF_8).size <= TtmlInputPolicy.MAX_TTML_BYTES &&
             TtmlInputPolicy.isAcceptable(ttml)
@@ -271,49 +404,77 @@ class FileLlmLyricsCache(
     }
 
     private data class Entry(
+        val originalSha256: String,
+        val slots: Map<String, Slot>,
+    )
+
+    private data class Slot(
         val targetLanguage: String,
         val endpoint: String,
         val model: String,
+        val headersFingerprint: String = "",
+        val thinkingFormat: LlmLyricsThinkingFormat,
         val thinkingEnabled: Boolean,
         val thinkingEffort: LlmLyricsThinkingEffort,
         val promptVersion: Int,
-        val originalSha256: String,
         val ttml: String,
     ) {
         fun matches(identity: EntryIdentity): Boolean =
             targetLanguage == identity.targetLanguage &&
                 endpoint == identity.endpoint &&
                 model == identity.model &&
+                headersFingerprint == identity.headersFingerprint &&
+                thinkingFormat == identity.thinkingFormat &&
                 thinkingEnabled == identity.thinkingEnabled &&
                 thinkingEffort == identity.thinkingEffort &&
-                promptVersion == identity.promptVersion &&
-                originalSha256.equals(identity.originalSha256, ignoreCase = true)
+                promptVersion == identity.promptVersion
+    }
+
+    /** Identity a slot must still match before it can be reused. */
+    private data class EntryIdentity(
+        val targetLanguage: String,
+        val endpoint: String,
+        val model: String,
+        val headersFingerprint: String,
+        val thinkingFormat: LlmLyricsThinkingFormat,
+        val thinkingEnabled: Boolean,
+        val thinkingEffort: LlmLyricsThinkingEffort,
+        val promptVersion: Int,
+        val originalSha256: String,
+    ) {
+        fun toSlot(ttml: String): Slot = Slot(
+            targetLanguage = targetLanguage,
+            endpoint = endpoint,
+            model = model,
+            headersFingerprint = headersFingerprint,
+            thinkingFormat = thinkingFormat,
+            thinkingEnabled = thinkingEnabled,
+            thinkingEffort = thinkingEffort,
+            promptVersion = promptVersion,
+            ttml = ttml,
+        )
     }
 
     private companion object {
         const val ENTRY_PREFIX = "llm_"
         const val ENTRY_SUFFIX = ".json"
         const val INDEX_FILE_NAME = "index.json"
-        // Old clients must reject entries whose identity includes an explicit effort.
-        const val ENTRY_VERSION = 2
+        const val TRANSLATION_KIND = "translation"
+        const val TRANSLITERATION_KIND = "transliteration"
+        const val TRANSLITERATION_TARGET_LANGUAGE = "Latn"
+        val SLOT_KINDS = listOf(TRANSLATION_KIND, TRANSLITERATION_KIND)
+        // Old clients must not reuse results produced with custom request headers.
+        const val ENTRY_VERSION = 5
+        const val LEGACY_SLOT_ENTRY_VERSION = 4
         const val LEGACY_ENTRY_VERSION = 1
-        const val MAX_ENTRIES = 100
+        const val LEGACY_EFFORT_ENTRY_VERSION = 2
+        const val LEGACY_THINKING_FORMAT_ENTRY_VERSION = 3
+        const val MAX_ENTRIES = 200
         const val SHA256_LENGTH = 64
         const val MAX_INDEX_BYTES = 8 * 1024L
         const val MAX_SOURCE_TTML_BYTES = 4 * 1024 * 1024L
-        const val MAX_ENTRY_BYTES = TtmlInputPolicy.MAX_TTML_BYTES * 6L + 4096L
+        const val MAX_ENTRY_BYTES = TtmlInputPolicy.MAX_TTML_BYTES * 12L + 4096L
         const val PENDING_PREFIX = "pending_"
         const val PENDING_SUFFIX = ".tmp"
     }
 }
-
-/** Identity an entry must still match before it can be reused. */
-private data class EntryIdentity(
-    val targetLanguage: String,
-    val endpoint: String,
-    val model: String,
-    val thinkingEnabled: Boolean,
-    val thinkingEffort: LlmLyricsThinkingEffort,
-    val promptVersion: Int,
-    val originalSha256: String,
-)

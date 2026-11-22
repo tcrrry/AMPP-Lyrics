@@ -4,9 +4,9 @@
   "id": "com.tcrrry.vivo.externalmedia",
   "name": "vivo 系统播放器扩展",
   "author": "Tcrrry",
-  "versionName": "0.2-preview.3",
-  "versionCode": 16,
+  "versionName": "0.2-preview.6",
+  "versionCode": 18,
   "entryClass": "com.tcrrry.vivo.VivoMediaPlugin",
   "minAndroidApi": 31,
-  "description": "适配 1614 普通版与共存版 External Media 宿主，支持 vivo 歌词、循环、队列、收藏及已下载。"
+  "description": "适配 1626 普通版与共存版 External Media 宿主，支持 vivo 歌词、循环、队列、收藏及已下载。"
 }

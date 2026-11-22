@@ -18,7 +18,7 @@ class ExternalMediaPackageTest {
         val plugin = store.installed().single()
         assertEquals("com.tcrrry.vivo.externalmedia", plugin.manifest.id)
         assertEquals("com.tcrrry.vivo.VivoMediaPlugin", plugin.manifest.entryClass)
-        assertEquals(16L, plugin.manifest.versionCode)
+        assertEquals(18L, plugin.manifest.versionCode)
         val settings = File(store.dataDirectory(plugin.manifest.id), "display.properties").apply { writeText("originalOnly=true") }
         store.setEnabled(plugin.manifest.id, true)
         store.prepare(zip.inputStream(), 35).use { store.commit(it) }
@@ -34,7 +34,7 @@ class ExternalMediaPackageTest {
         File(path!!).inputStream().use { input -> store.prepare(input, 36).use { store.commit(it) } }
         val installed = store.installed().single().manifest
         assertEquals("com.tcrrry.lyrics", installed.id)
-        assertEquals(71L, installed.versionCode)
+        assertEquals(89L, installed.versionCode)
     }
 
 }

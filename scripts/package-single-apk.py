@@ -25,10 +25,12 @@ def digest(path):
 
 
 def extract_nested(apk, entry, target):
-    # NPatch deliberately overlaps outer ZIP entries with its embedded original.
-    # Python zipfile rejects these entries; unzip understands this layout.
-    with target.open("wb") as stream:
-        subprocess.run(["unzip", "-p", str(apk), entry], stdout=stream, check=True)
+    with target.open("wb") as stream, zipfile.ZipFile(apk) as archive:
+        item = archive.getinfo(entry)
+        # Only this pinned NPatch layout embeds original entries inside other entries.
+        item._end_offset = None
+        with archive.open(item) as payload:
+            shutil.copyfileobj(payload, stream)
 
 
 def certificate(apksigner, apk, min_sdk=None):

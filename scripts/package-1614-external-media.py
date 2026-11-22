@@ -5,7 +5,10 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
 for name in ("input", "output", "ordinary-module", "coexist-module", "tools", "editor", "signer", "npatch", "signer-properties", "shim", "zipalign", "apksigner", "aapt2", "java"):
     p.add_argument("--"+name, type=Path, required=True)
+p.add_argument('--host-1626', action='store_true')
 a=p.parse_args()
+host_version, host_code, release = ('7.0.3', 1626, 'v1.12') if a.host_1626 else ('7.0.0', 1614, 'v1.11')
+stem = f'AMPP-Lyrics-AppleMusic-{host_version}-arm64'
 if a.output.exists() and any(a.output.iterdir()): p.error("Refusing to overwrite existing output")
 a.output.mkdir(parents=True, exist_ok=True)
 def run(*args): return subprocess.check_output([str(x) for x in args], text=True)
@@ -29,7 +32,7 @@ def patch(source,module,dest,work,coexist=False):
     if expected not in cert: raise RuntimeError("Unexpected host certificate")
     package="com.tcrrry.ampplyrics.coexist" if coexist else "com.apple.android.music"
     badging=run(a.aapt2,"dump","badging",dest)
-    if f"name='{package}' versionCode='1614' versionName='7.0.0'" not in badging: raise RuntimeError("Unexpected host identity")
+    if f"name='{package}' versionCode='{host_code}' versionName='{host_version}'" not in badging: raise RuntimeError("Unexpected host identity")
     manifest_text=run(a.aapt2,"dump","xmltree",dest,"--file","AndroidManifest.xml")
     for required in ("dev.amenhancer.hostproxy.ExternalMediaService","com.vivo.musicwidgetmix.support.service","ampp.external.media.bootstrap_root"):
         if required not in manifest_text:raise RuntimeError("Missing external media manifest entry: "+required)
@@ -45,7 +48,7 @@ def patch(source,module,dest,work,coexist=False):
         cp=str(a.tools)+__import__("os").pathsep+str(a.editor)
         for item in (dest,originfile):call(a.java,"-cp",cp,"VivoAtomicManifest","--verify",item)
         call(a.java,"-cp",cp,"VerifyCoexistenceLayouts",dest,originfile)
-ordinary="AMPP-Lyrics-AppleMusic-7.0.0-arm64.apk";coexist="AMPP-Lyrics-AppleMusic-7.0.0-arm64-coexist.apk";splits="AMPP-Lyrics-AppleMusic-7.0.0-arm64.apks"
+ordinary, coexist, splits = stem+'.apk', stem+'-coexist.apk', stem+'.apks'
 with tempfile.TemporaryDirectory(prefix="ampp-vivo-final-") as folder:
     work=Path(folder)
     patch(a.input/ordinary,a.ordinary_module,a.output/ordinary,work/"ordinary")
@@ -63,5 +66,5 @@ with tempfile.TemporaryDirectory(prefix="ampp-vivo-final-") as folder:
 files={x.name:{"sha256":digest(x),"bytes":x.stat().st_size} for x in a.output.iterdir() if x.suffix in (".apk",".apks")}
 if len(files)!=4:raise RuntimeError("Expected four artifacts")
 (a.output/"SHA256SUMS.txt").write_text("".join(info["sha256"]+"  "+name+"\n" for name,info in sorted(files.items())),encoding="utf8")
-(a.output/"v1.11-validation.json").write_text(json.dumps({"release":"v1.11", "revision":"stability-vivo", "host":"7.0.0/1614", "deviceVerified":False, "vivoOriginalServiceAndProxyVerified":True, "files":files},indent=2)+"\n",encoding="utf8")
+(a.output/f"{release}-validation.json").write_text(json.dumps({"release":release, "revision":"stability-vivo", "host":f"{host_version}/{host_code}", "deviceVerified":False, "vivoOriginalServiceAndProxyVerified":True, "files":files},indent=2)+"\n",encoding="utf8")
 print("PASS: four installation forms, host signatures, embedded modules, proxy and coexist gates")

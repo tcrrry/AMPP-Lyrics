@@ -29,7 +29,10 @@ final class NativeLibrary implements AutoCloseable {
         this.context=context;this.player=player;this.changed=changed;loader=context.getHostClassLoader();
         libraryType=loader.loadClass("com.apple.android.medialibrary.library.MediaLibrary");
         params=loader.loadClass("N6.g");builderType=loader.loadClass("N6.f$a");baseBuilder=loader.loadClass("N6.h$a");queryType=loader.loadClass("N6.f");
-        resultType=loader.loadClass("Z6.f");singleType=loader.loadClass("Ah.m");itemType=loader.loadClass("com.apple.android.music.model.CollectionItemView");
+        boolean usesZhSingle =
+                ("7.0.1".equals(context.getHostVersionName()) && context.getHostVersionCode()==1622L)
+                || ("7.0.3".equals(context.getHostVersionName()) && context.getHostVersionCode()==1626L);
+        resultType=loader.loadClass("Z6.f");singleType=loader.loadClass(usesZhSingle ? "zh.m" : "Ah.m");itemType=loader.loadClass("com.apple.android.music.model.CollectionItemView");
         providerBuilder=loader.loadClass("com.apple.android.music.playback.queue.LibraryItemListPlaybackQueueItemProvider$Builder");
         libraryType.getMethod("g",params);singleType.getMethod("d");
         providerBuilder.getMethod("dataSource",resultType,itemType);providerBuilder.getMethod("startItemIndex",int.class);providerBuilder.getMethod("build");
