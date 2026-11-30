@@ -1,0 +1,17 @@
+{
+  "bundles": {
+    "tcrrry-lyrics.zip": {
+      "id": "com.tcrrry.lyrics",
+      "versionCode": 101,
+      "sha256": "ae9310c5ff199380b8bafad71100add8ad3a9cac2a26de0eb46e5975bf2c823c",
+      "codeSha256": "bde4d7ce15025a8b1fddecdc623d8eca7ac2e713b758a01217f97a26818d80ee"
+    },
+    "tcrrry-translation.zip": {
+      "id": "com.tcrrry.translation",
+      "versionCode": 4,
+      "sha256": "4aebeca2a77c3b7365808a97ed7132068e04aec831a9099c093a5f84bca40e56",
+      "codeSha256": "d3727ea3023943fe87d0df2b0203771e3c6a3689bfb18b15e379b105632ee7aa"
+    }
+  },
+  "chineseModelSha256": "ab077c810b001d16667877d9fcda565a206718128a5163428ab5b6ace08936c4"
+}

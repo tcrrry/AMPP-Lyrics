@@ -15,7 +15,7 @@ target = Path(__file__).resolve().parents[1] / 'app/src/main/assets/bundled/tcrr
 with zipfile.ZipFile(args.translation) as translation:
     descriptor = json.loads(translation.read('plugin.json'))
     assert descriptor['id'] == 'com.tcrrry.translation'
-    assert descriptor['versionName'] == '1.0.0' and descriptor['versionCode'] == 3
+    assert descriptor['versionName'] == '1.0.1' and descriptor['versionCode'] == 4
 shutil.copyfile(args.translation, target.with_name('tcrrry-translation.zip'))
 with zipfile.ZipFile(args.plugin) as source:
     manifest = json.loads(source.read('plugin.json'))

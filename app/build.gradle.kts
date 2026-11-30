@@ -38,8 +38,8 @@ android {
         applicationId = "dev.amenhancer.module"
         minSdk = 31
         targetSdk = 37
-        versionCode = 156
-        versionName = "1.12"
+        versionCode = 157
+        versionName = "1.13"
         buildConfigField("String", "HOST_PACKAGE", if (coexistenceBuild) "\"com.tcrrry.ampplyrics.coexist\"" else "\"com.apple.android.music\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

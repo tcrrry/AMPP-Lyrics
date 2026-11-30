@@ -6,8 +6,10 @@ p=argparse.ArgumentParser(description=__doc__)
 for name in ("input", "output", "ordinary-module", "coexist-module", "tools", "editor", "signer", "npatch", "signer-properties", "shim", "zipalign", "apksigner", "aapt2", "java"):
     p.add_argument("--"+name, type=Path, required=True)
 p.add_argument('--host-1626', action='store_true')
+p.add_argument('--release-version', default=None)
 a=p.parse_args()
 host_version, host_code, release = ('7.0.3', 1626, 'v1.12') if a.host_1626 else ('7.0.0', 1614, 'v1.11')
+if a.release_version: release = a.release_version
 stem = f'AMPP-Lyrics-AppleMusic-{host_version}-arm64'
 if a.output.exists() and any(a.output.iterdir()): p.error("Refusing to overwrite existing output")
 a.output.mkdir(parents=True, exist_ok=True)
