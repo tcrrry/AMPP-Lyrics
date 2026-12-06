@@ -26,18 +26,22 @@ jobs:
           python3 scripts/verify-profile-data.py
           python3 scripts/verify-glass-reference.py
           python3 -m unittest discover -s scripts/tests
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          pins="docs/integration-v${version}.json"
+          test -f "$pins"
+          echo "BUNDLE_PINS=$pins" >> "$GITHUB_ENV"
       - name: Test and build ordinary module
         run: |
           chmod +x gradlew
           ./gradlew test :app:lintDebug :app:assembleDebug --no-daemon --max-workers=2
           mkdir -p build/verified-modules
           cp app/build/outputs/apk/debug/app-debug.apk build/verified-modules/ordinary.apk
-          python3 scripts/verify-integrated-lyrics-v1.12.py build/verified-modules/ordinary.apk
+          python3 scripts/verify-integrated-lyrics-v1.13.py build/verified-modules/ordinary.apk --pins "$BUNDLE_PINS"
       - name: Test and build coexist module
         run: |
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PamppCoexistence=true --no-daemon --max-workers=2
           cp app/build/outputs/apk/debug/app-debug.apk build/verified-modules/coexist.apk
-          python3 scripts/verify-integrated-lyrics-v1.12.py build/verified-modules/coexist.apk
+          python3 scripts/verify-integrated-lyrics-v1.13.py build/verified-modules/coexist.apk --pins "$BUNDLE_PINS"
       - uses: actions/upload-artifact@v4
         with:
           name: verification-modules-not-music-installers
