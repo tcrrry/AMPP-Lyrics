@@ -14,17 +14,21 @@ PINS = Path(__file__).resolve().parents[1]/'docs/integration-v1.13.json'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('module', type=Path)
+    parser.add_argument('--pins', type=Path, default=PINS)
     args = parser.parse_args()
-    pins = json.loads(PINS.read_text(encoding='utf8'))
+    pins = json.loads(args.pins.read_text(encoding='utf8'))
     with zipfile.ZipFile(args.module) as module:
         with zipfile.ZipFile(io.BytesIO(module.read('assets/bundled/tcrrry-lyrics.zip'))) as plugin:
             manifest = json.loads(plugin.read('plugin.json'))
+            expected_lyrics = pins['bundles']['tcrrry-lyrics.zip']
             assert manifest['id'] == 'com.tcrrry.lyrics'
-            assert manifest['versionName'] == '1.4.3' and manifest['versionCode'] == 101
-            assert hashlib.sha256(plugin.read('code.jar')).hexdigest() == pins['bundles']['tcrrry-lyrics.zip']['codeSha256']
+            assert manifest['versionName'] == expected_lyrics.get('versionName', '1.4.3')
+            assert manifest['versionCode'] == expected_lyrics['versionCode']
+            assert hashlib.sha256(plugin.read('code.jar')).hexdigest() == expected_lyrics['codeSha256']
             assert not any(n.startswith(('assets/pure-offline/', 'assets/bundled-models/')) for n in plugin.namelist())
             channel = json.loads(plugin.read('assets/update-channel.json'))
-            assert channel['repository'] == 'tcrrry/AMPP-Lyrics' and channel['version'] == '1.13'
+            assert channel['repository'] == 'tcrrry/AMPP-Lyrics'
+            assert channel['version'] == pins.get('mainVersion', '1.13')
         for asset, expected in pins['bundles'].items():
             payload = module.read('assets/bundled/' + asset)
             assert hashlib.sha256(payload).hexdigest() == expected['sha256'], asset

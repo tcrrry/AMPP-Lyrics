@@ -1,0 +1,19 @@
+{
+  "mainVersion": "1.14",
+  "bundles": {
+    "tcrrry-lyrics.zip": {
+      "id": "com.tcrrry.lyrics",
+      "versionName": "1.4.4",
+      "versionCode": 156,
+      "sha256": "a7cbe3c351632e81ad8f5e76facff09f9fab9d1024f880aad848835b4da12cf0",
+      "codeSha256": "563bc52110788a16e7365c73d21053779cccf3620333068cb1b08ef6c94c715b"
+    },
+    "tcrrry-translation.zip": {
+      "id": "com.tcrrry.translation",
+      "versionCode": 4,
+      "sha256": "4aebeca2a77c3b7365808a97ed7132068e04aec831a9099c093a5f84bca40e56",
+      "codeSha256": "d3727ea3023943fe87d0df2b0203771e3c6a3689bfb18b15e379b105632ee7aa"
+    }
+  },
+  "chineseModelSha256": "ab077c810b001d16667877d9fcda565a206718128a5163428ab5b6ace08936c4"
+}
