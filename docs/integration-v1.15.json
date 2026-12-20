@@ -1,0 +1,31 @@
+{
+  "release": "v1.15",
+  "host": "7.1.0/1635",
+  "upstreamAmpp": "1.7.5 (9bd314ba1f042f42f8f41ac5b59ddf3d71f47b73)",
+  "staticVerified": true,
+  "deviceVerified": false,
+  "bundledLyrics": "1.5.0",
+  "bundledLyricsCode": 196,
+  "bundledOfflineTranslation": "1.0.1",
+  "minAndroidApi": 31,
+  "hostMinAndroidApi": 32,
+  "updateChannel": "tcrrry/AMPP-Lyrics",
+  "files": {
+    "AMPP-Lyrics-AppleMusic-7.1.0-arm64-coexist.apk": {
+      "sha256": "5b93f2ac8b1ec9609755ef0da1f55fbac1a95f63dba3ad20d9fa4a8810dd8da5",
+      "bytes": 204817614
+    },
+    "AMPP-Lyrics-AppleMusic-7.1.0-arm64.apk": {
+      "sha256": "cb0e8e54a2bbe5791c0f7d77170bc89b89ce4df1c57625008987b10598fdf580",
+      "bytes": 204817612
+    },
+    "AMPP-Lyrics-AppleMusic-7.1.0-arm64.apks": {
+      "sha256": "d56c8918caf88db2378fd600a5adb4ca129643d7131c9ece3bd2ba01c8b41fb5",
+      "bytes": 267282938
+    },
+    "AMPP-Lyrics-module.apk": {
+      "sha256": "05f4876e56a5b055a91193ddf5c4a09fbe64cf0b1bec8a07b58de13f9a157ef6",
+      "bytes": 135842820
+    }
+  }
+}

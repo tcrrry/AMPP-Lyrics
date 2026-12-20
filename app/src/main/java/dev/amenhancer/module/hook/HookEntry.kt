@@ -40,6 +40,7 @@ class HookEntry : XposedModule() {
     private var processName: String = ""
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
+        ModuleConstants.TARGET_PACKAGE = dev.amenhancer.module.BuildConfig.HOST_PACKAGE
         ModernXposedRuntime.attach(this)
         val moduleInfo = runCatching { getModuleApplicationInfo() }.getOrNull()
         dev.amenhancer.host.applemusic.AppleMusicHostProfiles.initializeModulePaths(
@@ -65,6 +66,7 @@ class HookEntry : XposedModule() {
                 mainProcessName = param.applicationInfo.processName?.takeIf(String::isNotBlank) ?: param.packageName,
             )) return
         ModernXposedRuntime.attach(this)
+        CoexistenceRoutingRuntime.install()
         val targetClassLoader = param.classLoader
         installApplicationBootstrap(param.packageName, param.applicationInfo.className, targetClassLoader)
     }
@@ -168,7 +170,13 @@ class HookEntry : XposedModule() {
                         )
                         // Freeze the enabled versions before installation. Plugin code still starts after settings.
                         val plugins = runCatching {
-                            PluginManager(application, targetClassLoader, FeatureInstallation.replaceable.keys)
+                            PluginManager(
+                                application = application,
+                                hostLoader = targetClassLoader,
+                                replaceable = FeatureInstallation.replaceable.keys,
+                                prepareBundled = { dev.amenhancer.module.integration.BundledLyrics.install(application, it) },
+                                assetOverride = dev.amenhancer.module.integration.BundledLyrics::updateAsset,
+                            )
                         }.onFailure { ModernXposedRuntime.log("plugin runtime unavailable", it) }.getOrNull()
                         runCatching {
                             FeatureInstallation.installEmbedded(
@@ -189,7 +197,7 @@ class HookEntry : XposedModule() {
                             application,
                             settingsController,
                             activityMatcher = AppleMusicHostFactory.settingsActivityMatcher(application, playerActivityClass),
-                            nativeBridgeFactory = { onOpen -> AppleMusicHostFactory.settingsViewBridge(application, onOpen) },
+                            nativeBridgeFactory = { onOpen, onLyrics -> AppleMusicHostFactory.settingsViewBridge(application, onOpen, onLyrics) },
                         )
                         settingsHost = host
                         AppleMusicHostFactory.installSettingsEntry(application, targetClassLoader, host)

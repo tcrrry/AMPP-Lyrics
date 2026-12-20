@@ -38,8 +38,12 @@ object AppleMusicHostFactory {
     fun settingsActivityMatcher(context: android.content.Context, playerClass: Class<*>?): SettingsActivityMatcher =
         if (fragmentFamily(context)) FragmentSettingsNativeFactory.activityMatcher(context)
         else settingsNames(context).let { LegacySettingsActivityMatcher(playerClass,it.getString("playerActivity"),it.getString("mainActivity"),context.packageName) }
-    fun settingsViewBridge(context: android.content.Context, onOpen: (android.app.Activity)->Unit): SettingsViewBridge =
-        if (fragmentFamily(context)) FragmentSettingsNativeFactory.viewBridge(context,onOpen)
+    fun settingsViewBridge(
+        context: android.content.Context,
+        onOpen: (android.app.Activity)->Unit,
+        onLyrics: (android.app.Activity)->Unit = onOpen,
+    ): SettingsViewBridge =
+        if (fragmentFamily(context)) FragmentSettingsNativeFactory.viewBridge(context, onOpen, onLyrics)
         else LegacySettingsViewBridge(context,onOpen)
     fun installSettingsEntry(context: android.content.Context, loader: ClassLoader, observer: SettingsEntryObserver) =
         if (fragmentFamily(context)) { FragmentSettingsNativeFactory.install(context,loader,observer); Unit }
@@ -48,12 +52,12 @@ object AppleMusicHostFactory {
     fun bindChrome(activity: android.app.Activity): ChromeHostBinding = LegacyChromeHostBinding(activity)
     fun miniPlayerTextViews(root: View): List<TextView> =
         listOf("mini_player_title", "mini_player_artist").mapNotNull { name ->
-            val id = root.resources.getIdentifier(name, "id", ModuleConstants.TARGET_PACKAGE)
+            val id = root.resources.getIdentifier(name, "id", ModuleConstants.RESOURCE_PACKAGE)
             root.findViewById<View>(id) as? TextView
         }
     fun miniPlayerTintIcons(root: View): List<ImageView> =
         listOf("mini_player_play_btn", "mini_player_back_btn", "mini_player_next_btn").mapNotNull { name ->
-            val id = root.resources.getIdentifier(name, "id", ModuleConstants.TARGET_PACKAGE)
+            val id = root.resources.getIdentifier(name, "id", ModuleConstants.RESOURCE_PACKAGE)
             root.findViewById<View>(id) as? ImageView
         }
 

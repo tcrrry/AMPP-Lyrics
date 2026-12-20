@@ -27,8 +27,18 @@ data class PluginStatus(val installed: InstalledPlugin, val state: PluginRunStat
     val unsupported: String?, val deleted: Boolean)
 
 /** Per-host-process service. Contains no host-private classes, names or version profiles. */
-class PluginManager(private val application: Application, private val hostLoader: ClassLoader, replaceable: Set<String>) {
-    val store = PluginStore(File(application.filesDir, "ampp-plugins-v1"), replaceable)
+class PluginManager(
+    private val application: Application,
+    private val hostLoader: ClassLoader,
+    replaceable: Set<String>,
+    prepareBundled: (PluginStore) -> Unit = {},
+    private val assetOverride: (String, String) -> InputStream? = { _, _ -> null },
+) {
+    val store = PluginStore(File(application.filesDir, "ampp-plugins-v1"), replaceable).also {
+        runCatching { prepareBundled(it) }.onFailure { err ->
+            ModernXposedRuntime.log("Bundled plugin preparation failed", err)
+        }
+    }
     private val index = store.startupIndex()
     private val candidates = store.installed(index, replacements = true)
     private val plan = PluginConflictAnalysis.replacements(candidates, Build.VERSION.SDK_INT)
@@ -177,7 +187,8 @@ class PluginManager(private val application: Application, private val hostLoader
             override fun getHostVersionCode() = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
             override fun getDataDirectory() = store.dataDirectory(id)
             override fun getCacheDirectory() = store.cacheDirectory(id)
-            override fun openAsset(path: String): InputStream = PluginStore.child(File(session.installed.directory, "assets"), path).inputStream()
+            override fun openAsset(path: String): InputStream = assetOverride(id, path)
+                ?: PluginStore.child(File(session.installed.directory, "assets"), path).inputStream()
             override fun log(message: String, error: Throwable?) = ModernXposedRuntime.log("[$id] $message", error)
             override fun onClose(cleanup: Runnable) = session.scope.onClose { cleanup.run() }
             override fun claimResource(key: String, exclusive: Boolean): PluginRegistration {

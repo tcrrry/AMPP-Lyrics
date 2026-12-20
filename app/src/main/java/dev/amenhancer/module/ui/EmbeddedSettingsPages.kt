@@ -111,7 +111,10 @@ import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal fun EmbeddedSettingsHost.showSettingsDialog(activity: Activity) {
+internal fun EmbeddedSettingsHost.showSettingsDialog(activity: Activity) =
+    showSettingsDialog(activity, initialPluginId = null)
+
+internal fun EmbeddedSettingsHost.showSettingsDialog(activity: Activity, initialPluginId: String?) {
     if (dialogReference?.get()?.isShowing == true || activity.isFinishing || activity.isDestroyed) return
     val initial = runCatching { controller.currentSettings() }.getOrElse {
         Toast.makeText(activity, localizedText(ModuleText.SETTINGS_READ_FAILED), Toast.LENGTH_SHORT).show()
@@ -187,6 +190,15 @@ internal fun EmbeddedSettingsHost.showSettingsDialog(activity: Activity) {
             backStack.clear()
             backStack.addAll(target)
         }
+    }
+
+    if (initialPluginId != null) {
+        val page = createPluginSettingsPage(
+            activity, initialPluginId, localizedText(ModuleText.PLUGIN_SETTINGS),
+            "plugin-settings:${++pluginPageSequence}",
+        ) ?: return
+        backStack.add(EmbeddedSettingsPage.PLUGINS)
+        backStack.add(page)
     }
 
     runCatching {
@@ -423,6 +435,7 @@ internal fun EmbeddedSettingsHost.showSettingsDialog(activity: Activity) {
         pageRefresh = { if (opened.isShowing) revision++ }
         opened.show()
     }.onFailure { error ->
+        (backStack.lastOrNull() as? EmbeddedPluginSettingsPage)?.close()
         dialog?.dismiss()
         if (dialogReference?.get() === dialog) {
             dialogReference = null

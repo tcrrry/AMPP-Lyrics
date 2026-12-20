@@ -26,6 +26,7 @@ val releaseSigningAvailable = listOf(
     releaseKeyAlias,
     releaseKeyPassword,
 ).all { !it.isNullOrBlank() }
+val coexistenceBuild = providers.gradleProperty("amppCoexistence").orNull == "true"
 
 android {
     buildFeatures { compose = true; buildConfig = true }
@@ -39,10 +40,11 @@ android {
 
     defaultConfig {
         applicationId = "dev.amenhancer.module"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 37
-        versionCode = 125
-        versionName = "1.7.5"
+        versionCode = 159
+        versionName = "1.15"
+        buildConfigField("String", "HOST_PACKAGE", if (coexistenceBuild) "\"com.tcrrry.ampplyrics.coexist\"" else "\"com.apple.android.music\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -60,8 +62,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            applicationIdSuffix = if (coexistenceBuild) ".coexist" else ".debug"
+            versionNameSuffix = if (coexistenceBuild) "-coexist" else ""
         }
         release {
             isMinifyEnabled = false
@@ -78,6 +80,7 @@ android {
     packaging {
         resources {
             merges += "META-INF/xposed/*"
+            merges += listOf("META-INF/LICENSE.md", "META-INF/NOTICE.md", "META-INF/CONTRIBUTORS.md")
         }
     }
 }
